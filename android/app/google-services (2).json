@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "711970480781",
+    "project_id": "cabapp-b5bf3",
+    "storage_bucket": "cabapp-b5bf3.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:711970480781:android:ed3340a48512df2a48b8c4",
+        "android_client_info": {
+          "package_name": "com.venusoftwares.cabapp"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD3g3kHk6yJ5J-SA9hQNkCPXVXpnG4bKX8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
