@@ -9,11 +9,15 @@ import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'package:geocoding/geocoding.dart' as geocoding;
 
+// Add this if you use CabDetailsPage from ridepage.dart
+import 'ridepage.dart';
+
 // ----------------------------
 // Config
 // ----------------------------
-const String kGoogleApiKey = 'YOUR_GOOGLE_API_KEY'; // TODO: replace
-const String kApiBaseUrl = 'https://your.api'; // TODO: replace
+// WARNING: Restrict this key in Google Cloud Console (Android app restriction + APIs).
+const String kGoogleApiKey = 'AIzaSyASbkK6G_4G7o1mraymQY1z0jXvWLj31z4';
+const String kApiBaseUrl = 'https://your.api'; // TODO: replace with your backend base URL
 
 // ----------------------------
 // Navigator setup (global key + routes + args)
@@ -23,6 +27,7 @@ final GlobalKey<NavigatorState> navKey = GlobalKey<NavigatorState>();
 class Routes {
   static const String booking = '/';
   static const String ride = '/ride';
+  static const String payment = '/payment';
 }
 
 class RideScreenArgs {
@@ -42,6 +47,39 @@ class RideScreenArgs {
     this.bookingId,
     this.driverName,
     this.vehicleNumber,
+  });
+}
+
+class PaymentScreenArgs {
+  final LatLng pickupLatLng;
+  final LatLng destinationLatLng;
+  final String? pickupAddress;
+  final String destinationAddress;
+
+  final String vehicleName;
+  final String vehicleDesc;
+  final String vehicleNumber;
+
+  final String driverName;
+  final String driverPhone;
+  final double driverRating;
+
+  final double distanceKm;
+  final double fareAmount;
+
+  const PaymentScreenArgs({
+    required this.pickupLatLng,
+    required this.destinationLatLng,
+    required this.destinationAddress,
+    required this.vehicleName,
+    required this.vehicleDesc,
+    required this.vehicleNumber,
+    required this.driverName,
+    required this.driverPhone,
+    required this.driverRating,
+    required this.distanceKm,
+    required this.fareAmount,
+    this.pickupAddress,
   });
 }
 
@@ -84,6 +122,11 @@ class MyApp extends StatelessWidget {
                 vehicleNumber: args.vehicleNumber,
               ),
             );
+          case Routes.payment:
+            final args = settings.arguments as PaymentScreenArgs;
+            return MaterialPageRoute(
+              builder: (_) => PaymentsPage(args: args),
+            );
           default:
             return MaterialPageRoute(
               builder: (_) => const Scaffold(
@@ -122,6 +165,7 @@ class DriverInfo {
   final double rating;
   final LatLng position;
   final String avatarUrl;
+  final String phone; // NEW
 
   DriverInfo({
     required this.name,
@@ -130,6 +174,7 @@ class DriverInfo {
     required this.rating,
     required this.position,
     required this.avatarUrl,
+    required this.phone,
   });
 }
 
@@ -151,43 +196,32 @@ class _BookingScreenState extends State<BookingScreen> {
   final Set<Marker> _markers = {};
   final Set<Polyline> _polylines = {};
 
-  // Single route polyline (roads)
   static const PolylineId _routePolylineId = PolylineId('route');
 
-  // Address + destination handling
   String? _currentAddress;
   String? _destinationAddress;
   LatLng? _destinationLatLng;
   final TextEditingController _destinationController = TextEditingController();
 
-  // Google Places Autocomplete
   final List<Map<String, String>> _suggestions = []; // {desc, placeId}
   bool _fetchingSuggestions = false;
   Timer? _debounce;
   String? _placesSessionToken;
 
-  // Vehicle options
   bool _loadingOptions = false;
   final List<VehicleOption> _options = [];
   VehicleOption? _selectedVehicle;
 
-  // Fare calculation
-  double? _distanceKm; // route distance (from Directions API)
-  double? _estimatedFare; // distanceKm * _farePerKm
-  static const double _farePerKm = 12.0; // ₹12 per kilometer
+  double? _distanceKm;
+  double? _estimatedFare;
+  static const double _farePerKm = 12.0;
 
-  // Drivers nearby (mock)
   final List<DriverInfo> _drivers = [];
   List<DriverInfo> _nearestDrivers = [];
   DriverInfo? _selectedDriver;
 
-  // Open the bottom "app drawer" only once when location is ready
   bool _destinationSheetOpened = false;
-
-  // Bottom sheet open state (avoid double open)
   bool _isDrawerOpen = false;
-
-  // Pay button posting state (drawer)
   bool _postingBooking = false;
 
   @override
@@ -319,9 +353,7 @@ class _BookingScreenState extends State<BookingScreen> {
           final img = (e['image'] as String?) ?? 'assets/medium_car.png';
           final name = (e['name'] as String?) ?? 'Vehicle';
           final desc = (e['description'] as String?) ?? 'Option';
-
           final fare = _distanceKm == null ? 0 : (_distanceKm! * _farePerKm);
-
           return VehicleOption(
             carImage: img,
             name: name,
@@ -372,7 +404,6 @@ class _BookingScreenState extends State<BookingScreen> {
     setState(() => _loadingOptions = false);
   }
 
-  // Add driver markers on the map (green)
   void _showDriverMarkers() {
     setState(() {
       _markers.removeWhere((m) => m.markerId.value.startsWith('driver_'));
@@ -393,7 +424,6 @@ class _BookingScreenState extends State<BookingScreen> {
     });
   }
 
-  // Generate mock drivers near the current location and plot markers
   void _generateMockDrivers(Position pos) {
     final base = LatLng(pos.latitude, pos.longitude);
     _drivers
@@ -406,6 +436,7 @@ class _BookingScreenState extends State<BookingScreen> {
           rating: 4.8,
           position: LatLng(base.latitude + 0.0012, base.longitude + 0.0009),
           avatarUrl: 'https://i.pravatar.cc/100?img=1',
+          phone: '+91 98765 43210',
         ),
         DriverInfo(
           name: 'Priya Singh',
@@ -414,6 +445,7 @@ class _BookingScreenState extends State<BookingScreen> {
           rating: 4.9,
           position: LatLng(base.latitude - 0.0011, base.longitude + 0.0016),
           avatarUrl: 'https://i.pravatar.cc/100?img=2',
+          phone: '+91 98765 43211',
         ),
         DriverInfo(
           name: 'Rohan Mehta',
@@ -422,6 +454,7 @@ class _BookingScreenState extends State<BookingScreen> {
           rating: 4.7,
           position: LatLng(base.latitude + 0.0018, base.longitude - 0.0008),
           avatarUrl: 'https://i.pravatar.cc/100?img=3',
+          phone: '+91 98765 43212',
         ),
         DriverInfo(
           name: 'Neha Patil',
@@ -430,6 +463,7 @@ class _BookingScreenState extends State<BookingScreen> {
           rating: 4.6,
           position: LatLng(base.latitude - 0.0014, base.longitude - 0.0012),
           avatarUrl: 'https://i.pravatar.cc/100?img=4',
+          phone: '+91 98765 43213',
         ),
       ]);
 
@@ -489,8 +523,8 @@ class _BookingScreenState extends State<BookingScreen> {
     );
   }
 
-  // Confirm & Pay from drawer (navigates to live tracking) — uses Navigator with named route
-  Future<void> _confirmAndPayFromDrawer(
+  // Navigate to payments page instead of immediate booking
+  Future<void> _goToPaymentsFromDrawer(
     BuildContext modalCtx, {
     void Function(void Function())? setModalState,
   }) async {
@@ -506,81 +540,26 @@ class _BookingScreenState extends State<BookingScreen> {
       return;
     }
 
-    _postingBooking = true;
-    if (setModalState != null) setModalState(() {});
-    setState(() {});
+    final args = PaymentScreenArgs(
+      pickupLatLng: LatLng(_currentPosition!.latitude, _currentPosition!.longitude),
+      destinationLatLng: _destinationLatLng!,
+      pickupAddress: _currentAddress,
+      destinationAddress: _destinationAddress ?? _destinationController.text,
+      vehicleName: _selectedVehicle!.name,
+      vehicleDesc: _selectedVehicle!.description,
+      vehicleNumber: _selectedDriver!.vehicleNumber,
+      driverName: _selectedDriver!.name,
+      driverPhone: _selectedDriver!.phone,
+      driverRating: _selectedDriver!.rating,
+      distanceKm: _distanceKm!,
+      fareAmount: _estimatedFare!,
+    );
 
-    try {
-      final url = Uri.parse('$kApiBaseUrl/bookings');
-      final payload = {
-        'vehicleName': _selectedVehicle!.name,
-        'price': '₹${_estimatedFare!.toStringAsFixed(0)}',
-        'pickup': {
-          'lat': _currentPosition!.latitude,
-          'lng': _currentPosition!.longitude,
-          'address': _currentAddress,
-        },
-        'destination': {
-          'lat': _destinationLatLng!.latitude,
-          'lng': _destinationLatLng!.longitude,
-          'address': _destinationAddress ?? _destinationController.text,
-        },
-        'distanceKm': _distanceKm,
-        'farePerKm': _farePerKm,
-        'paymentMethod': 'GoCab Coin', // example
-        'driver': {
-          'name': _selectedDriver!.name,
-          'vehicleName': _selectedDriver!.vehicleName,
-          'vehicleNumber': _selectedDriver!.vehicleNumber,
-          'rating': _selectedDriver!.rating,
-        },
-      };
-
-      final res = await http.post(
-        url,
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode(payload),
-      );
-
-      if (res.statusCode >= 200 && res.statusCode < 300) {
-        String? bookingId;
-        try {
-          final body = jsonDecode(res.body);
-          bookingId = body['id']?.toString() ?? body['bookingId']?.toString();
-        } catch (_) {}
-
-        if (Navigator.of(modalCtx).canPop()) Navigator.of(modalCtx).pop(); // close drawer
-        if (!mounted) return;
-
-        // Navigate using named route + arguments
-        final args = RideScreenArgs(
-          pickupLatLng: LatLng(_currentPosition!.latitude, _currentPosition!.longitude),
-          destinationLatLng: _destinationLatLng!,
-          pickupAddress: _currentAddress,
-          destinationAddress: _destinationAddress ?? _destinationController.text,
-          bookingId: bookingId,
-          driverName: _selectedDriver!.name,
-          vehicleNumber: _selectedDriver!.vehicleNumber,
-        );
-
-        Navigator.of(context).pushReplacementNamed(Routes.ride, arguments: args);
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Booking failed: ${res.statusCode}')),
-        );
-      }
-    } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Booking error: $e')),
-      );
-    } finally {
-      _postingBooking = false;
-      if (setModalState != null) setModalState(() {});
-      setState(() {});
-    }
+    if (Navigator.of(modalCtx).canPop()) Navigator.of(modalCtx).pop(); // close drawer
+    if (!mounted) return;
+    Navigator.of(context).pushNamed(Routes.payment, arguments: args);
   }
 
-  // Auto-assign nearest driver
   void _autoAssignDriverAndRevealSummary(void Function(void Function()) setModalState) {
     if (_nearestDrivers.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -594,7 +573,6 @@ class _BookingScreenState extends State<BookingScreen> {
     setModalState(() {});
   }
 
-  // Apply destination: call Directions API, draw route polyline, calc distance & fare
   Future<void> _applyDestination(LatLng dest, String address) async {
     if (_currentPosition == null) return;
 
@@ -620,7 +598,7 @@ class _BookingScreenState extends State<BookingScreen> {
     final origin = LatLng(_currentPosition!.latitude, _currentPosition!.longitude);
     await _fetchAndDrawRoute(origin, dest);
 
-    // Preselect option + driver and open the summary drawer
+    // Auto-select first option and nearest driver, then open drawer
     if (_options.isNotEmpty && _selectedVehicle == null) {
       setState(() {
         for (final it in _options) it.isSelected = false;
@@ -638,7 +616,6 @@ class _BookingScreenState extends State<BookingScreen> {
     }
   }
 
-  // Manual destination entry
   Future<void> _setDestination() async {
     if (_currentPosition == null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -671,12 +648,12 @@ class _BookingScreenState extends State<BookingScreen> {
     }
   }
 
-  // ----- Places Autocomplete for the search bar -----
+  // ----- Places Autocomplete -----
   void _onDestinationChanged(String value) {
     if (value.trim().length < 2) {
       setState(() => _suggestions.clear());
-      return;
     }
+    setState(() {}); // refresh clear icon visibility
     _placesSessionToken ??= DateTime.now().millisecondsSinceEpoch.toString();
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 350), () {
@@ -751,7 +728,6 @@ class _BookingScreenState extends State<BookingScreen> {
     } catch (_) {}
   }
 
-  // White draggable bottom sheet ("app drawer")
   void _openDestinationSheet() {
     if (!mounted || _isDrawerOpen) return;
 
@@ -797,7 +773,7 @@ class _BookingScreenState extends State<BookingScreen> {
                             controller: scrollController,
                             padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
                             children: [
-                              // Destination input (black text)
+                              // Destination input
                               TextField(
                                 controller: _destinationController,
                                 style: const TextStyle(color: Colors.black),
@@ -923,9 +899,7 @@ class _BookingScreenState extends State<BookingScreen> {
                                           return;
                                         }
                                         setState(() {
-                                          for (final it in _options) {
-                                            it.isSelected = false;
-                                          }
+                                          for (final it in _options) it.isSelected = false;
                                           o.isSelected = true;
                                           _selectedVehicle = o;
                                         });
@@ -1073,6 +1047,7 @@ class _BookingScreenState extends State<BookingScreen> {
                                         const SizedBox(height: 12),
                                         Row(
                                           children: [
+                                           // Start Ride -> CabDetailsPage
                                             Expanded(
                                               child: OutlinedButton(
                                                 onPressed: _postingBooking ? null : () => _startRideNow(modalCtx),
@@ -1084,24 +1059,21 @@ class _BookingScreenState extends State<BookingScreen> {
                                               ),
                                             ),
                                             const SizedBox(width: 12),
+                                            // Confirm & Pay -> PaymentsPage
                                             Expanded(
                                               child: ElevatedButton(
                                                 onPressed: _postingBooking
                                                     ? null
-                                                    : () => _confirmAndPayFromDrawer(modalCtx, setModalState: setModalState),
+                                                    : () => _goToPaymentsFromDrawer(modalCtx, setModalState: setModalState),
                                                 style: ElevatedButton.styleFrom(
                                                   backgroundColor: Colors.blue[800],
                                                   padding: const EdgeInsets.symmetric(vertical: 14),
                                                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                                                 ),
-                                                child: _postingBooking
-                                                    ? const SizedBox(
-                                                        width: 20, height: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                                                      )
-                                                    : Text(
-                                                        'Confirm & Pay ₹${(_estimatedFare ?? 0).toStringAsFixed(0)}',
-                                                        style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white),
-                                                      ),
+                                                child: Text(
+                                                  'Confirm & Pay ₹${(_estimatedFare ?? 0).toStringAsFixed(0)}',
+                                                  style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white),
+                                                ),
                                               ),
                                             ),
                                           ],
@@ -1133,34 +1105,65 @@ class _BookingScreenState extends State<BookingScreen> {
     });
   }
 
-  // Directions API: fetch real road route and draw it (only one blue polyline)
+  // ROUTES API v2: Fetch real route and draw it
   Future<void> _fetchAndDrawRoute(LatLng origin, LatLng dest) async {
     try {
-      final url = Uri.parse(
-        'https://maps.googleapis.com/maps/api/directions/json'
-        '?origin=${origin.latitude},${origin.longitude}'
-        '&destination=${dest.latitude},${dest.longitude}'
-        '&mode=driving'
-        '&alternatives=false'
-        '&key=$kGoogleApiKey',
+      final url = Uri.parse('https://routes.googleapis.com/directions/v2:computeRoutes');
+      final body = {
+        "origin": {
+          "location": {
+            "latLng": {"latitude": origin.latitude, "longitude": origin.longitude}
+          }
+        },
+        "destination": {
+          "location": {
+            "latLng": {"latitude": dest.latitude, "longitude": dest.longitude}
+          }
+        },
+        "travelMode": "DRIVE",
+        "routingPreference": "TRAFFIC_AWARE",
+        "computeAlternativeRoutes": false,
+        "polylineQuality": "HIGH_QUALITY",
+        "units": "METRIC"
+      };
+
+      final res = await http.post(
+        url,
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Goog-Api-Key': kGoogleApiKey,
+          'X-Goog-FieldMask': 'routes.polyline.encodedPolyline,routes.legs.distanceMeters'
+        },
+        body: jsonEncode(body),
       );
 
-      final res = await http.get(url);
-      final data = jsonDecode(res.body);
-
-      if (data['status'] != 'OK' || (data['routes'] as List).isEmpty) {
-        debugPrint('Directions status=${data['status']} err=${data['error_message'] ?? ''}');
+      if (res.statusCode != 200) {
+        debugPrint('Routes API status=${res.statusCode} body=${res.body}');
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not find a driving route (${data['status']})')),
+          SnackBar(content: Text('Could not fetch route (${res.statusCode})')),
         );
         return;
       }
 
-      final route = data['routes'][0];
-      final poly = route['overview_polyline']?['points'] as String?;
+      final data = jsonDecode(res.body);
+      final routes = (data['routes'] as List?) ?? [];
+      if (routes.isEmpty) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No route found')),
+        );
+        return;
+      }
+
+      final route = routes[0];
+      final encoded = route['polyline']?['encodedPolyline'] as String?;
       final legs = (route['legs'] as List?) ?? [];
-      if (poly == null || legs.isEmpty) {
+      final meters = legs.isNotEmpty
+          ? ((legs[0]['distanceMeters'] as num?)?.toDouble() ?? 0)
+          : 0.0;
+
+      if (encoded == null) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('No route geometry available')),
@@ -1168,24 +1171,20 @@ class _BookingScreenState extends State<BookingScreen> {
         return;
       }
 
-      final points = _decodePolyline(poly);
-      final leg0 = legs[0];
-      final meters = (leg0['distance']?['value'] as num?)?.toDouble() ?? 0;
+      final points = _decodePolyline(encoded);
 
       setState(() {
         _distanceKm = meters / 1000.0;
         _estimatedFare = (_distanceKm ?? 0) * _farePerKm;
 
-        // Update vehicle option prices
         if (_options.isEmpty) {
           _fallbackOptions();
         } else {
           for (final o in _options) {
-            o.price = '₹${_estimatedFare!.toStringAsFixed(0)}';
+            o.price = '₹${(_estimatedFare ?? 0).toStringAsFixed(0)}';
           }
         }
 
-        // Draw route polyline
         _polylines
           ..clear()
           ..add(
@@ -1194,6 +1193,7 @@ class _BookingScreenState extends State<BookingScreen> {
               points: points,
               color: Colors.blue,
               width: 7,
+              geodesic: true,
               jointType: JointType.round,
               startCap: Cap.roundCap,
               endCap: Cap.roundCap,
@@ -1202,18 +1202,16 @@ class _BookingScreenState extends State<BookingScreen> {
           );
       });
 
-      // Fit map to the route points
       await _fitToPoints(points);
     } catch (e) {
-      debugPrint('Directions error: $e');
+      debugPrint('Routes API error: $e');
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Directions request failed')),
+        const SnackBar(content: Text('Routes request failed')),
       );
     }
   }
 
-  // Decode Google polyline
   List<LatLng> _decodePolyline(String encoded) {
     List<LatLng> poly = [];
     int index = 0, len = encoded.length;
@@ -1244,30 +1242,40 @@ class _BookingScreenState extends State<BookingScreen> {
     return poly;
   }
 
+  // Start Ride now goes to CabDetailsPage
   void _startRideNow(BuildContext modalCtx) {
-    if (_currentPosition == null || _destinationLatLng == null) {
+    if (_currentPosition == null || _destinationLatLng == null || _selectedVehicle == null || _selectedDriver == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Select a destination first')),
+        const SnackBar(content: Text('Select destination, vehicle and driver first')),
       );
       return;
     }
 
-    final args = RideScreenArgs(
-      pickupLatLng: LatLng(_currentPosition!.latitude, _currentPosition!.longitude),
-      destinationLatLng: _destinationLatLng!,
-      pickupAddress: _currentAddress,
-      destinationAddress: _destinationAddress ?? _destinationController.text,
-      bookingId: null,
-      driverName: _selectedDriver?.name,
-      vehicleNumber: _selectedDriver?.vehicleNumber,
-    );
-
     if (Navigator.of(modalCtx).canPop()) Navigator.of(modalCtx).pop(); // close drawer
-    Navigator.of(context).pushReplacementNamed(Routes.ride, arguments: args);
+
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => CabDetailsPage(
+          vehicleName: _selectedVehicle!.name,
+          vehicleNumber: _selectedDriver!.vehicleNumber,
+          driverName: _selectedDriver!.name,
+          driverPhone: _selectedDriver!.phone,
+          rating: _selectedDriver!.rating,
+          pickupLatLng: LatLng(_currentPosition!.latitude, _currentPosition!.longitude),
+          destinationLatLng: _destinationLatLng!,
+          pickupAddress: _currentAddress ?? 'My location',
+          destinationAddress: _destinationAddress ?? _destinationController.text,
+          driverStartLatLng: _selectedDriver!.position,
+          driverAvatarUrl: _selectedDriver!.avatarUrl,
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    final showClear = _destinationController.text.isNotEmpty;
+
     return Scaffold(
       body: Stack(
         children: <Widget>[
@@ -1328,7 +1336,7 @@ class _BookingScreenState extends State<BookingScreen> {
               ),
             ),
 
-          // Top destination search with suggestions + drivers nearby chip
+          // Top destination search with cancel + drawer opener
           Positioned(
             top: 50,
             left: 20,
@@ -1368,6 +1376,17 @@ class _BookingScreenState extends State<BookingScreen> {
                           ),
                         ),
                       ),
+                      if (showClear)
+                        IconButton(
+                          tooltip: 'Clear',
+                          icon: const Icon(Icons.close, color: Colors.black54),
+                          onPressed: () {
+                            setState(() {
+                              _destinationController.clear();
+                              _suggestions.clear();
+                            });
+                          },
+                        ),
                       IconButton(
                         icon: const Icon(Icons.arrow_upward, color: Colors.black54),
                         tooltip: 'Open options',
@@ -1413,26 +1432,29 @@ class _BookingScreenState extends State<BookingScreen> {
 
                 if (_drivers.isNotEmpty) const SizedBox(height: 8),
                 if (_drivers.isNotEmpty)
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(12),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withOpacity(0.08),
-                          blurRadius: 8,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.local_taxi, color: Colors.green),
-                        const SizedBox(width: 8),
-                        Text('${_drivers.length} drivers nearby'),
-                      ],
+                  GestureDetector(
+                    onTap: _openDestinationSheet, // tap to pop up app drawer
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(12),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withOpacity(0.08),
+                            blurRadius: 8,
+                            offset: const Offset(0, 4),
+                          ),
+                        ],
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.local_taxi, color: Colors.green),
+                          const SizedBox(width: 8),
+                          Text('${_drivers.length} drivers nearby (tap to choose)'),
+                        ],
+                      ),
                     ),
                   ),
               ],
@@ -1571,7 +1593,7 @@ class InRideWaitScreen extends StatefulWidget {
   final String? pickupAddress;
   final String destinationAddress;
   final String googleApiKey;
-  final String? bookingId; // optional: for backend updates
+  final String? bookingId;
   final String? driverName;
   final String? vehicleNumber;
 
@@ -1732,41 +1754,66 @@ class _InRideWaitScreenState extends State<InRideWaitScreen> {
     setState(() {});
   }
 
+  // ROUTES API v2 for live ETA
   Future<void> _requestRouteAndEta({required LatLng from}) async {
     try {
-      final url = Uri.parse(
-        'https://maps.googleapis.com/maps/api/directions/json'
-        '?origin=${from.latitude},${from.longitude}'
-        '&destination=${widget.destinationLatLng.latitude},${widget.destinationLatLng.longitude}'
-        '&mode=driving'
-        '&key=${widget.googleApiKey}',
+      final url = Uri.parse('https://routes.googleapis.com/directions/v2:computeRoutes');
+      final body = {
+        "origin": {
+          "location": {
+            "latLng": {"latitude": from.latitude, "longitude": from.longitude}
+          }
+        },
+        "destination": {
+          "location": {
+            "latLng": {"latitude": widget.destinationLatLng.latitude, "longitude": widget.destinationLatLng.longitude}
+          }
+        },
+        "travelMode": "DRIVE",
+        "routingPreference": "TRAFFIC_AWARE",
+        "computeAlternativeRoutes": false,
+        "polylineQuality": "HIGH_QUALITY",
+        "units": "METRIC"
+      };
+
+      final res = await http.post(
+        url,
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Goog-Api-Key': widget.googleApiKey,
+          'X-Goog-FieldMask': 'routes.polyline.encodedPolyline,routes.legs.distanceMeters,routes.legs.duration'
+        },
+        body: jsonEncode(body),
       );
 
-      final res = await http.get(url);
-      final data = jsonDecode(res.body);
-      if (data['status'] != 'OK' || (data['routes'] as List).isEmpty) {
-        debugPrint('Ride Directions status=${data['status']} err=${data['error_message'] ?? ''}');
+      if (res.statusCode != 200) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not fetch route')),
+          SnackBar(content: Text('Could not fetch route (${res.statusCode})')),
         );
         return;
       }
 
-      final route = data['routes'][0];
-      final poly = route['overview_polyline']?['points'] as String?;
-      final legs = (route['legs'] as List?) ?? [];
-      if (poly == null || legs.isEmpty) return;
+      final data = jsonDecode(res.body);
+      final routes = (data['routes'] as List?) ?? [];
+      if (routes.isEmpty) return;
 
-      final points = _decodePolyline(poly);
-      final leg0 = legs[0];
-      final meters = (leg0['distance']?['value'] as num?)?.toDouble() ?? 0;
-      final durationText = (leg0['duration']?['text'] as String?) ?? null;
+      final route = routes[0];
+      final encoded = route['polyline']?['encodedPolyline'] as String?;
+      final legs = (route['legs'] as List?) ?? [];
+      final meters = legs.isNotEmpty
+          ? ((legs[0]['distanceMeters'] as num?)?.toDouble() ?? 0)
+          : 0.0;
+      final durationStr = legs.isNotEmpty ? (legs[0]['duration'] as String?) : null;
+
+      if (encoded == null) return;
+
+      final points = _decodePolyline(encoded);
 
       setState(() {
         _routePoints = points;
         _distanceLeftKm = meters / 1000.0;
-        _etaText = durationText;
+        _etaText = _formatDuration(durationStr);
 
         _polylines
           ..clear()
@@ -1776,6 +1823,7 @@ class _InRideWaitScreenState extends State<InRideWaitScreen> {
               points: points,
               color: Colors.blue,
               width: 7,
+              geodesic: true,
               jointType: JointType.round,
               startCap: Cap.roundCap,
               endCap: Cap.roundCap,
@@ -1792,9 +1840,26 @@ class _InRideWaitScreenState extends State<InRideWaitScreen> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Directions error: $e')),
+        SnackBar(content: Text('Routes error: $e')),
       );
     }
+  }
+
+  String _formatDuration(String? duration) {
+    if (duration == null) return '';
+    final m = RegExp(r'^([\d\.]+)s$').firstMatch(duration);
+    double secs = 0;
+    if (m != null) {
+      secs = double.tryParse(m.group(1)!) ?? 0;
+    } else {
+      // fallback if already seconds number
+      secs = double.tryParse(duration) ?? 0;
+    }
+    final total = secs.round();
+    final h = total ~/ 3600;
+    final mnt = (total % 3600) ~/ 60;
+    if (h > 0) return '${h} hr ${mnt} min';
+    return '$mnt min';
   }
 
   void _maybeRefreshRoute() {
@@ -2161,6 +2226,270 @@ class _InRideWaitScreenState extends State<InRideWaitScreen> {
             child: const Text('End'),
           ),
         ],
+      ),
+    );
+  }
+}
+
+// ----------------------------
+// Payments Page
+// ----------------------------
+class PaymentsPage extends StatefulWidget {
+  final PaymentScreenArgs args;
+  const PaymentsPage({super.key, required this.args});
+
+  @override
+  State<PaymentsPage> createState() => _PaymentsPageState();
+}
+
+enum PaymentMethod { upi, card, cash }
+
+class _PaymentsPageState extends State<PaymentsPage> {
+  PaymentMethod _method = PaymentMethod.upi;
+  bool _paying = false;
+
+  Future<void> _processPayment() async {
+    setState(() => _paying = true);
+
+    String? bookingId;
+
+    try {
+      // Optional: create booking on your backend
+      final url = Uri.parse('$kApiBaseUrl/bookings');
+      final payload = {
+        'vehicleName': widget.args.vehicleName,
+        'price': '₹${widget.args.fareAmount.toStringAsFixed(0)}',
+        'pickup': {
+          'lat': widget.args.pickupLatLng.latitude,
+          'lng': widget.args.pickupLatLng.longitude,
+          'address': widget.args.pickupAddress,
+        },
+        'destination': {
+          'lat': widget.args.destinationLatLng.latitude,
+          'lng': widget.args.destinationLatLng.longitude,
+          'address': widget.args.destinationAddress,
+        },
+        'distanceKm': widget.args.distanceKm,
+        'farePerKm': 12.0,
+        'paymentMethod': _method.name.toUpperCase(),
+        'driver': {
+          'name': widget.args.driverName,
+          'vehicleName': widget.args.vehicleName,
+          'vehicleNumber': widget.args.vehicleNumber,
+          'rating': widget.args.driverRating,
+          'phone': widget.args.driverPhone,
+        },
+      };
+
+      final res = await http.post(
+        url,
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode(payload),
+      );
+
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        try {
+          final body = jsonDecode(res.body);
+          bookingId = body['id']?.toString() ?? body['bookingId']?.toString();
+        } catch (_) {}
+      } else {
+        // If backend not configured, continue to success UX anyway for demo
+      }
+    } catch (_) {
+      // Ignore backend errors for demo UX
+    } finally {
+      setState(() => _paying = false);
+    }
+
+    if (!mounted) return;
+
+    // Show "Done" sheet like booking drawer
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _PaymentDoneSheet(amount: widget.args.fareAmount),
+    );
+
+    // Navigate to live ride
+    final rideArgs = RideScreenArgs(
+      pickupLatLng: widget.args.pickupLatLng,
+      destinationLatLng: widget.args.destinationLatLng,
+      pickupAddress: widget.args.pickupAddress,
+      destinationAddress: widget.args.destinationAddress,
+      bookingId: bookingId,
+      driverName: widget.args.driverName,
+      vehicleNumber: widget.args.vehicleNumber,
+    );
+    Navigator.of(context).pushReplacementNamed(Routes.ride, arguments: rideArgs);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final a = widget.args;
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Payment')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          // Vehicle + driver details
+          Card(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Ride details', style: TextStyle(fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      const Icon(Icons.directions_car, color: Colors.blue),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('${a.vehicleName} • ${a.vehicleNumber}', style: const TextStyle(fontWeight: FontWeight.w600)),
+                            Text(a.vehicleDesc, style: TextStyle(color: Colors.grey[700])),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      const Icon(Icons.person, color: Colors.green),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(a.driverName, style: const TextStyle(fontWeight: FontWeight.w600)),
+                            Text('${a.driverPhone} • ⭐ ${a.driverRating.toStringAsFixed(1)}', style: TextStyle(color: Colors.grey[700])),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      Chip(label: Text('Distance: ${a.distanceKm.toStringAsFixed(2)} km')),
+                      Chip(
+                        backgroundColor: Colors.blue[50],
+                        label: Text(
+                          'Fare: ₹${a.fareAmount.toStringAsFixed(0)}',
+                          style: const TextStyle(color: Colors.blue),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          const SizedBox(height: 16),
+
+          // Payment method
+          Card(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            child: Column(
+              children: [
+                RadioListTile<PaymentMethod>(
+                  value: PaymentMethod.upi,
+                  groupValue: _method,
+                  onChanged: (v) => setState(() => _method = v!),
+                  title: const Text('UPI'),
+                  subtitle: const Text('Google Pay / PhonePe / Paytm'),
+                ),
+                const Divider(height: 1),
+                RadioListTile<PaymentMethod>(
+                  value: PaymentMethod.card,
+                  groupValue: _method,
+                  onChanged: (v) => setState(() => _method = v!),
+                  title: const Text('Card'),
+                  subtitle: const Text('Credit or debit card'),
+                ),
+                const Divider(height: 1),
+                RadioListTile<PaymentMethod>(
+                  value: PaymentMethod.cash,
+                  groupValue: _method,
+                  onChanged: (v) => setState(() => _method = v!),
+                  title: const Text('Cash'),
+                  subtitle: const Text('Pay the driver in cash'),
+                ),
+              ],
+            ),
+          ),
+
+          const SizedBox(height: 24),
+
+          // Pay button
+          ElevatedButton(
+            onPressed: _paying ? null : _processPayment,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.blue[800],
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            child: _paying
+                ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                : Text(
+                    'Pay ₹${a.fareAmount.toStringAsFixed(0)}',
+                    style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PaymentDoneSheet extends StatelessWidget {
+  final double amount;
+  const _PaymentDoneSheet({required this.amount});
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: SafeArea(
+        top: false,
+        child: Container(
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.only(topLeft: Radius.circular(24), topRight: Radius.circular(24)),
+          ),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(width: 42, height: 5, decoration: BoxDecoration(color: Colors.grey[300], borderRadius: BorderRadius.circular(3))),
+              const SizedBox(height: 14),
+              const Icon(Icons.check_circle, color: Colors.green, size: 64),
+              const SizedBox(height: 10),
+              const Text('Payment successful', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 6),
+              Text('Paid ₹${amount.toStringAsFixed(0)}', style: const TextStyle(color: Colors.black54)),
+              const SizedBox(height: 18),
+              ElevatedButton(
+                onPressed: () => Navigator.of(context).pop(),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.blue[800],
+                  padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+                child: const Text('Done', style: TextStyle(color: Colors.white)),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

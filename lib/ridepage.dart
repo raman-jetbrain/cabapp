@@ -1,3 +1,4 @@
+// lib/ridepage.dart
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
@@ -6,10 +7,10 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 
-const String kGoogleApiKey = 'AIzaSyASbkK6G_4G7o1mraymQY1z0jXvWLj31z4'; // TODO: replace
+const String kRidePageGoogleApiKey = 'YOUR_GOOGLE_API_KEY'; // TODO: replace or pass from caller
 
 // ---------------------------
-// Example entry: CabDetailsPage
+// Cab details page
 // ---------------------------
 class CabDetailsPage extends StatelessWidget {
   final String vehicleName;
@@ -68,11 +69,11 @@ class CabDetailsPage extends StatelessWidget {
               Expanded(
                 child: ElevatedButton(
                   onPressed: () {
-                    // Navigate to tracking page
+                    // Navigate to simulated tracking page (no geolocator)
                     Navigator.of(context).push(
                       MaterialPageRoute(
-                        builder: (_) => InRideWaitScreen(
-                          googleApiKey: kGoogleApiKey,
+                        builder: (_) => SimulatedRideScreen(
+                          googleApiKey: kRidePageGoogleApiKey,
                           pickup: pickupLatLng,
                           destination: destinationLatLng,
                           driverStart: driverStartLatLng,
@@ -177,17 +178,15 @@ class CabDetailsPage extends StatelessWidget {
   Future<void> _call(String phone) async {
     final uri = Uri(scheme: 'tel', path: phone);
     if (!await launchUrl(uri)) {
-      // ignore: use_build_context_synchronously
-      // You can show a snackbar if needed
+      // Handle call failure if needed
     }
   }
 }
 
 // ----------------------------------------
-// Live tracking screen: InRideWaitScreen
-// Draws route and simulates live driver movement
+// Live tracking (simulated driver movement along blue route)
 // ----------------------------------------
-class InRideWaitScreen extends StatefulWidget {
+class SimulatedRideScreen extends StatefulWidget {
   final String googleApiKey;
 
   final LatLng pickup;
@@ -207,7 +206,7 @@ class InRideWaitScreen extends StatefulWidget {
   /// Optional: meters/second to simulate driver speed (default ~40 km/h)
   final double simulationSpeedMps;
 
-  const InRideWaitScreen({
+  const SimulatedRideScreen({
     super.key,
     required this.googleApiKey,
     required this.pickup,
@@ -225,10 +224,10 @@ class InRideWaitScreen extends StatefulWidget {
   });
 
   @override
-  State<InRideWaitScreen> createState() => _InRideWaitScreenState();
+  State<SimulatedRideScreen> createState() => _SimulatedRideScreenState();
 }
 
-class _InRideWaitScreenState extends State<InRideWaitScreen> {
+class _SimulatedRideScreenState extends State<SimulatedRideScreen> {
   GoogleMapController? _mapController;
 
   final Set<Marker> _markers = {};
@@ -736,13 +735,6 @@ class _InRideWaitScreenState extends State<InRideWaitScreen> {
                             ],
                           ),
                           const SizedBox(height: 24),
-                          // Optional: Cancel button (implement as needed)
-                          // Center(
-                          //   child: TextButton(
-                          //     onPressed: () {},
-                          //     child: const Text('Cancel ride'),
-                          //   ),
-                          // ),
                         ],
                       ),
                     ),
